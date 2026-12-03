@@ -88,7 +88,9 @@ def construir_cuerpo_correo(
     )
 
     linea_telefono = (
-        f"Tel. / WhatsApp: {REMITENTE_TELEFONO}\n" if REMITENTE_TELEFONO else ""
+        f"Tel. / WhatsApp: {config.REMITENTE_TELEFONO}\n"
+        if config.REMITENTE_TELEFONO
+        else ""
     )
 
     return (
@@ -100,9 +102,9 @@ def construir_cuerpo_correo(
         f"inmediata para asistir a una entrevista cuando lo consideren conveniente.\n\n"
         f"Muchas gracias por su tiempo y consideración.\n\n"
         f"Saludos cordiales,\n"
-        f"{REMITENTE_NOMBRE}\n"
+        f"{config.REMITENTE_NOMBRE}\n"
         f"{linea_telefono}"
-        f"Correo: {GMAIL_USER}\n"
+        f"Correo: {config.GMAIL_USER}\n"
     )
 
 
@@ -112,18 +114,21 @@ def construir_mensaje_email(
     empresa: str,
     ubicacion: str,
     area_afinidad: str = "administrativo_atencion",
-    ruta_cv: Path = CV_PATH,
+    ruta_cv: Path | None = None,
 ) -> EmailMessage:
     """
     Crea el objeto EmailMessage con asunto sobrio y humano, cuerpo personalizado
     y el archivo CV adjunto leído en modo binario ('rb').
     """
-    if not ruta_cv.exists():
-        raise FileNotFoundError(f"No se encontró el archivo PDF del CV en: {ruta_cv}")
+    ruta_cv_final = ruta_cv if ruta_cv is not None else config.CV_PATH
+    if not ruta_cv_final.exists():
+        raise FileNotFoundError(
+            f"No se encontró el archivo PDF del CV en: {ruta_cv_final}"
+        )
 
     msg = EmailMessage()
-    msg["Subject"] = f"CV para plaza de {titulo_puesto} - {REMITENTE_NOMBRE}"
-    msg["From"] = f"{REMITENTE_NOMBRE} <{GMAIL_USER}>"
+    msg["Subject"] = f"CV para plaza de {titulo_puesto} - {config.REMITENTE_NOMBRE}"
+    msg["From"] = f"{config.REMITENTE_NOMBRE} <{config.GMAIL_USER}>"
     msg["To"] = destinatario
 
     cuerpo = construir_cuerpo_correo(
@@ -134,14 +139,14 @@ def construir_mensaje_email(
     )
     msg.set_content(cuerpo)
 
-    with open(ruta_cv, "rb") as archivo_pdf:
+    with open(ruta_cv_final, "rb") as archivo_pdf:
         datos_pdf = archivo_pdf.read()
 
     msg.add_attachment(
         datos_pdf,
         maintype="application",
         subtype="pdf",
-        filename=ruta_cv.name,
+        filename=ruta_cv_final.name,
     )
     return msg
 
@@ -153,12 +158,13 @@ def enviar_correo_individual(
     ubicacion: str,
     area_afinidad: str = "administrativo_atencion",
     usar_ssl: bool = True,
-    ruta_cv: Path = CV_PATH,
+    ruta_cv: Path | None = None,
 ) -> tuple[bool, str]:
     """
     Envía un correo electrónico individual mediante Gmail SMTP (puerto 465 con SMTP_SSL
     o puerto 587 con STARTTLS). Retorna (exito, mensaje_log).
     """
+    config.recargar_configuracion()
     msg = construir_mensaje_email(
         destinatario=destinatario,
         titulo_puesto=titulo_puesto,
@@ -167,19 +173,19 @@ def enviar_correo_individual(
         area_afinidad=area_afinidad,
         ruta_cv=ruta_cv,
     )
-    password_limpia = GMAIL_APP_PASSWORD.replace(" ", "").replace("_", "")
+    password_limpia = config.GMAIL_APP_PASSWORD.replace(" ", "").replace("_", "")
 
     try:
         if usar_ssl:
             with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as servidor:
-                servidor.login(GMAIL_USER, password_limpia)
+                servidor.login(config.GMAIL_USER, password_limpia)
                 servidor.send_message(msg)
         else:
             with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as servidor:
                 servidor.ehlo()
                 servidor.starttls()
                 servidor.ehlo()
-                servidor.login(GMAIL_USER, password_limpia)
+                servidor.login(config.GMAIL_USER, password_limpia)
                 servidor.send_message(msg)
 
         return True, f"Correo enviado exitosamente a {destinatario}"
@@ -187,12 +193,15 @@ def enviar_correo_individual(
         return False, f"Error SMTP al enviar a {destinatario}: {exc}"
 
 
-def procesar_cola_correos(max_diario: int = MAX_EMAILS_POR_DIA) -> int:
+def procesar_cola_correos(max_diario: int | None = None) -> int:
     """
     Procesa las postulaciones pendientes del canal EMAIL respetando el límite diario
     (10-15 correos/día) y aplicando time.sleep(random.uniform(30, 90)) entre envíos.
     """
-    valido, motivo = validar_configuracion_correo()
+    config.recargar_configuracion()
+    if max_diario is None:
+        max_diario = config.MAX_EMAILS_POR_DIA
+    valido, motivo = config.validar_configuracion_correo()
     if not valido:
         logger.warning("Canal EMAIL omitido: %s", motivo)
         return 0

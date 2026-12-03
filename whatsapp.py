@@ -6,7 +6,9 @@ y limita estrictamente los envíos diarios (máximo 5-8 mensajes por día).
 """
 
 import logging
+import platform
 import random
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+import config
 from config import (
     CV_PATH,
     DELAY_MAX_SEGUNDOS,
@@ -66,7 +69,7 @@ def construir_mensaje_whatsapp(titulo_puesto: str, empresa: str, ubicacion: str)
         else ""
     )
     return (
-        f"Buen día, le saluda {REMITENTE_NOMBRE}. "
+        f"Buen día, le saluda {config.REMITENTE_NOMBRE}. "
         f"Vi su publicación para la plaza de {titulo_puesto}{mencion_empresa} "
         f"y por este medio le comparto mi currículum en PDF para su consideración. "
         f"Resido en {ubicacion} y cuento con disponibilidad inmediata. "
@@ -143,28 +146,49 @@ def enviar_whatsapp_en_pagina(
 
 
 def _lanzar_contexto_whatsapp(p: Any, directorio_sesion: Path) -> Any:
-    """Lanza el navegador persistente para WhatsApp Web optimizado para bajo consumo de RAM y HDD."""
+    """Lanza el navegador persistente para WhatsApp Web optimizado para Windows y cualquier distribución de Linux."""
     directorio_sesion.mkdir(parents=True, exist_ok=True)
+    es_linux = platform.system().lower() == "linux"
+    args_wa = [
+        "--disable-blink-features=AutomationControlled",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--password-store=basic",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--mute-audio",
+        "--renderer-process-limit=2",
+        "--disk-cache-size=10485760",
+    ]
+    if es_linux:
+        args_wa.extend(
+            ["--no-sandbox", "--disable-setuid-sandbox", "--ozone-platform-hint=auto"]
+        )
+
     opciones = {
         "user_data_dir": str(directorio_sesion),
         "headless": False,
         "viewport": {"width": 1024, "height": 680},
         "ignore_default_args": ["--enable-automation"],
-        "args": [
-            "--disable-blink-features=AutomationControlled",
-            "--no-default-browser-check",
-            "--no-first-run",
-            "--disable-gpu",
-            "--disable-dev-shm-usage",
-            "--disable-extensions",
-            "--disable-background-networking",
-            "--disable-sync",
-            "--mute-audio",
-            "--renderer-process-limit=2",
-            "--disk-cache-size=10485760",
-        ],
+        "args": args_wa,
     }
-    for canal in ("chrome", "msedge"):
+    if es_linux:
+        from scraper import _detectar_ejecutable_navegador_linux, _limpiar_lock_huerfano_linux
+
+        _limpiar_lock_huerfano_linux(directorio_sesion)
+        binario_linux = _detectar_ejecutable_navegador_linux()
+        if binario_linux:
+            try:
+                return p.chromium.launch_persistent_context(
+                    executable_path=binario_linux, **opciones
+                )
+            except Exception:
+                pass
+
+    for canal in ("chrome", "msedge", "chromium"):
         try:
             return p.chromium.launch_persistent_context(channel=canal, **opciones)
         except Exception:
@@ -228,14 +252,24 @@ def iniciar_sesion_whatsapp(
 
 
 def procesar_cola_whatsapp(
-    max_diario: int = MAX_WHATSAPP_POR_DIA,
-    directorio_sesion: Path = WHATSAPP_SESSION_DIR,
-    ruta_cv: Path = CV_PATH,
+    max_diario: int | None = None,
+    directorio_sesion: Path | None = None,
+    ruta_cv: Path | None = None,
 ) -> int:
     """
     Procesa las postulaciones pendientes del canal WHATSAPP usando launch_persistent_context.
     Respeta la regla de supervivencia: máximo 5-8 mensajes por día.
     """
+    config.recargar_configuracion()
+    if max_diario is None:
+        max_diario = config.MAX_WHATSAPP_POR_DIA
+    if directorio_sesion is None:
+        directorio_sesion = config.WHATSAPP_SESSION_DIR
+    if ruta_cv is None:
+        ruta_cv = config.CV_PATH
+    if max_diario <= 0:
+        logger.info("Envío automático por WhatsApp desactivado (límite diario en 0).")
+        return 0
     if not ruta_cv.exists():
         logger.warning(
             "Canal WHATSAPP omitido: no existe el archivo CV en %s", ruta_cv

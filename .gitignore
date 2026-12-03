@@ -1,5 +1,6 @@
 # Entorno virtual
 venv/
+venv_linux/
 .venv/
 env/
 
@@ -34,13 +35,15 @@ __pycache__/
 *.log
 logs/
 
-# IDEs, compilaciones (.exe) y sistema operativo
+# IDEs, compilaciones (.exe / Linux) y sistema operativo
 build/
 dist/
 release_windows/
+release_linux/
 *.spec
 *.exe
 *.zip
+*.tar.gz
 .vscode/
 .idea/
 Thumbs.db

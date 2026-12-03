@@ -1,8 +1,8 @@
 # LEER, POR FAVOR LEE SI USARAS LA APLICACION
 
-# Job Finder PC (Windows 10 y Windows 11)
+# Job Finder PC (Windows 10/11 y Todas las Distribuciones de Linux)
 
-**Job Finder PC** es una aplicacion de escritorio para Windows 10 y Windows 11 que busca ofertas de trabajo en El Salvador, filtra los empleos segun lo que tu buscas, se postula automaticamente en Computrabajo y responde las preguntas de las empresas por ti.
+**Job Finder PC** es una aplicacion de escritorio para Windows 10, Windows 11 y Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch, Manjaro, openSUSE, Void, Alpine y derivados) que busca ofertas de trabajo en El Salvador, filtra los empleos segun lo que tu buscas, se postula automaticamente en Computrabajo y responde las preguntas de las empresas por ti.
 
 **Manual completo de usuario:** [Haz clic aqui para leer el Manual de Usuario paso a paso (MANUAL_USUARIO.md)](MANUAL_USUARIO.md)
 
@@ -12,10 +12,21 @@
 
 ## Como Descargar e Instalar
 
+### En Windows 10 y Windows 11
 1. Entra a la seccion de **[Releases](https://github.com/SrMochi02/Job_Finder/releases)** en esta pagina de GitHub.
 2. En la parte de abajo (**Assets**), haz clic en **`JobFinderPC_Windows10_11.zip`** para descargarlo.
 3. Ve a tu carpeta de Descargas, haz clic derecho sobre el archivo `.zip` y selecciona **"Extraer todo..."** (Importante: no abras el programa desde adentro del zip sin descomprimirlo primero).
 4. Abre la carpeta descomprimida y haz doble clic en **`Instalar_Acceso_Directo.bat`** (esto creara el acceso directo en tu Escritorio y abrira el programa) o abre directamente **`JobFinderPC.exe`**.
+
+### En Linux (Ubuntu, Debian, Mint, Fedora, Arch, Manjaro, openSUSE y cualquier otra distro)
+1. Descarga el proyecto (o clonalo con `git clone https://github.com/SrMochi02/Job_Finder.git` y entra a la carpeta `cd Job_Finder`).
+2. Dale permiso de ejecucion y ejecuta el instalador universal:
+```bash
+chmod +x abrir_interfaz_linux.sh
+./abrir_interfaz_linux.sh
+```
+3. El script instala automaticamente `python3-tk`/`python3-venv` segun tu gestor de paquetes (`apt`, `dnf`, `pacman`, `zypper`, `xbps` o `apk`), crea un entorno aislado (`venv_linux`), configura el navegador (usa tu Chrome/Brave/Edge/Chromium nativo o descarga Chromium automaticamente), agrega el icono **"Job Finder PC"** a tu menu de aplicaciones y Escritorio, y abre la ventana grafica.
+4. *(Para compilar un paquete portable `.tar.gz` en Linux, ejecuta `chmod +x scripts/crear_ejecutable_linux.sh && ./scripts/crear_ejecutable_linux.sh`).*
 
 ---
 

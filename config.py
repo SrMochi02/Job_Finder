@@ -10,13 +10,24 @@ import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Directorio base compatible tanto en código fuente como en ejecutable (.exe de PyInstaller)
+# Directorio base compatible tanto en código fuente como en ejecutable (PyInstaller Windows/Linux)
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).resolve().parent
 else:
     BASE_DIR = Path(__file__).resolve().parent
 
 load_dotenv(BASE_DIR / ".env")
+
+
+def _resolver_ruta_base(valor_env: str | None, nombre_default: str) -> Path:
+    """Resuelve rutas relativas siempre respecto a BASE_DIR (crucial para accesos directos .desktop en Linux)."""
+    raw = (valor_env or "").strip()
+    if not raw:
+        return (BASE_DIR / nombre_default).resolve()
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        return (BASE_DIR / p).resolve()
+    return p.resolve()
 
 # Credenciales de Gmail y datos del remitente (se cargan desde el archivo .env local de cada usuario)
 GMAIL_USER: str = os.getenv("GMAIL_USER", "")
@@ -78,15 +89,15 @@ AREAS_ACTIVAS: list[str] = [
     a.strip() for a in AREAS_ACTIVA_STR.split(",") if a.strip()
 ]
 
-# Rutas de archivos y directorios
-CV_PATH: Path = Path(os.getenv("CV_PATH", str(BASE_DIR / "cv_postulante.pdf"))).resolve()
-DB_PATH: Path = Path(os.getenv("DB_PATH", str(BASE_DIR / "jobfinder.db"))).resolve()
-WHATSAPP_SESSION_DIR: Path = Path(
-    os.getenv("WHATSAPP_SESSION_DIR", str(BASE_DIR / "whatsapp_session"))
-).resolve()
-PORTAL_SESSION_DIR: Path = Path(
-    os.getenv("PORTAL_SESSION_DIR", str(BASE_DIR / "portal_session"))
-).resolve()
+# Rutas de archivos y directorios (siempre relativas a BASE_DIR en Windows y Linux)
+CV_PATH: Path = _resolver_ruta_base(os.getenv("CV_PATH"), "cv_postulante.pdf")
+DB_PATH: Path = _resolver_ruta_base(os.getenv("DB_PATH"), "jobfinder.db")
+WHATSAPP_SESSION_DIR: Path = _resolver_ruta_base(
+    os.getenv("WHATSAPP_SESSION_DIR"), "whatsapp_session"
+)
+PORTAL_SESSION_DIR: Path = _resolver_ruta_base(
+    os.getenv("PORTAL_SESSION_DIR"), "portal_session"
+)
 AUTO_POSTULAR_PORTAL: bool = os.getenv("AUTO_POSTULAR_PORTAL", "True").strip().lower() in (
     "true",
     "1",
@@ -651,7 +662,7 @@ def recargar_configuracion() -> None:
         "administrativo_atencion,logistica_operaciones,ventas_comercial,restaurantes_franquicias,soporte_sistemas,programacion_software",
     )
     AREAS_ACTIVAS = [a.strip() for a in AREAS_ACTIVA_STR.split(",") if a.strip()]
-    CV_PATH = Path(os.getenv("CV_PATH", str(BASE_DIR / "cv_postulante.pdf"))).resolve()
+    CV_PATH = _resolver_ruta_base(os.getenv("CV_PATH"), "cv_postulante.pdf")
     AUTO_POSTULAR_PORTAL = os.getenv("AUTO_POSTULAR_PORTAL", "True").strip().lower() in (
         "true",
         "1",

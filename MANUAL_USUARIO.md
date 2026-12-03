@@ -1,7 +1,7 @@
-# 📘 Manual Oficial de Usuario — Job Finder PC (Windows 10 y Windows 11)
+# 📘 Manual Oficial de Usuario — Job Finder PC (Windows 10/11 y Linux)
 
-> **Versión:** 1.0 (Pre-Release Ultra-Ligero)  
-> **Compatibilidad:** Windows 10 y Windows 11 (64 bits) — Optimizado desde equipos básicos (**Intel Celeron 2011+, 2 GB de RAM y Disco Duro Mecánico HDD**) hasta PCs modernas.  
+> **Versión:** 1.0 (Pre-Release Ultra-Ligero Multiplataforma)  
+> **Compatibilidad:** Windows 10/11 (64 bits) y todas las distribuciones de Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Fedora, Arch, Manjaro, openSUSE, Void, Alpine — X11 y Wayland). Optimizado desde equipos básicos (**Intel Celeron 2011+, 2 GB de RAM y Disco Duro Mecánico HDD**) hasta PCs modernas.  
 > **Privacidad:** 100% Local. Ningún dato personal sale a servidores externos.
 
 ---
@@ -58,13 +58,13 @@ Buscar trabajo manualmente en portales de empleo toma horas todos los días: tie
 
 ## 3. Requisitos del Sistema y Modo Ultra-Ligero (2 GB RAM / Celeron / HDD)
 
-**Job Finder PC** fue optimizado específicamente para funcionar en prácticamente cualquier computadora con Windows en El Salvador:
+**Job Finder PC** fue optimizado específicamente para funcionar en prácticamente cualquier computadora con Windows o Linux:
 
-- **Sistema Operativo**: Windows 10 o Windows 11 (64 bits).
+- **Sistema Operativo**: Windows 10/11 (64 bits) o cualquier distribución de **Linux** (Ubuntu, Debian, Mint, Pop!_OS, Fedora, Arch, Manjaro, openSUSE, Void, Alpine, tanto en **X11** como en **Wayland**).
 - **Procesador mínimo soportado**: Intel Celeron / Pentium (2011 en adelante) o AMD equivalente.
 - **Memoria RAM mínima**: **2 GB de RAM** (gracias al *Modo Ultra-Ligero* activado por defecto).
 - **Disco Duro**: Funciona tanto en discos duros mecánicos antiguos (**HDD**) como en unidades sólidas (**SSD**).
-- **Navegador requerido**: Google Chrome o Microsoft Edge (Edge ya viene instalado de fábrica en todo Windows 10 y 11).
+- **Navegador**: Google Chrome, Microsoft Edge, Brave o Chromium nativo (si no tienes ninguno instalado en Linux, el instalador descarga Chromium automáticamente).
 
 ### ¿Qué hace internamente el Modo Ultra-Ligero para no trabar una PC de 2 GB de RAM?
 1. **Bloqueo de Multimedia y Publicidad**: Mientras el navegador busca trabajo, bloquea la descarga de imágenes pesadas, videos, fuentes decorativas y anuncios publicitarios. Esto ahorra hasta un **70% de memoria RAM** y hace que las páginas carguen el triple de rápido.
@@ -90,6 +90,20 @@ No necesitas instalar Python ni ningún programa técnico. Solo sigue estos paso
      2. Creará el acceso directo **"Job Finder PC"** en el **Escritorio** de tu Windows.
      3. Abrirá la ventana principal de **Job Finder PC**.
    - *(Si Windows SmartScreen muestra un aviso azul diciendo "Windows protegió su PC", haz clic en **"Más información"** y luego en **"Ejecutar de todas formas"**).*
+
+### Instalación Paso a Paso en Linux (Ubuntu, Debian, Mint, Fedora, Arch, Manjaro, openSUSE, etc.)
+1. Descarga o clona el repositorio y entra a la carpeta del proyecto:
+   ```bash
+   git clone https://github.com/SrMochi02/Job_Finder.git
+   cd Job_Finder
+   ```
+2. Da permisos de ejecución y corre el instalador universal:
+   ```bash
+   chmod +x abrir_interfaz_linux.sh
+   ./abrir_interfaz_linux.sh
+   ```
+3. El script detecta automáticamente tu distribución de Linux (`apt`, `dnf`, `yum`, `pacman`, `zypper`, `xbps-install` o `apk`), instala `python3-tk` y `python3-venv` si faltan, crea un entorno aislado (`venv_linux`), configura el navegador automáticamente y crea el acceso directo **"Job Finder PC"** en tu menú de aplicaciones y Escritorio.
+4. Si en algún momento quieres ver la salida en terminal en lugar de segundo plano, ejecuta `./abrir_interfaz_linux.sh --consola`.
 
 ---
 

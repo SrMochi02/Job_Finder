@@ -8,8 +8,11 @@ Incluye:
 
 import gc
 import logging
+import os
+import platform
 import random
 import re
+import shutil
 import time
 from typing import Any
 from urllib.parse import urljoin
@@ -620,6 +623,76 @@ def intentar_postular_en_portal(
         return "NO"
 
 
+def _es_wrapper_snap(ruta: str) -> bool:
+    """Detecta si un binario en Linux es un wrapper de Snap (suelen fallar con AppArmor y user_data_dir en Playwright)."""
+    if "/snap/" in ruta:
+        return True
+    try:
+        with open(ruta, "rb") as f:
+            cabecera = f.read(512)
+        if b"snap" in cabecera and cabecera.startswith(b"#!"):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _detectar_ejecutable_navegador_linux() -> str | None:
+    """
+    Busca si el usuario en cualquier distribución de Linux (Ubuntu, Debian, Mint, Pop!_OS,
+    Fedora, Arch, Manjaro, openSUSE, Kali, Void, Alpine, etc.) ya tiene instalado un navegador
+    nativo basado en Chromium (priorizando binarios nativos fuera de Snap).
+    """
+    if platform.system().lower() != "linux":
+        return None
+    binarios_linux = (
+        "google-chrome-stable",
+        "google-chrome",
+        "brave-browser",
+        "brave-browser-stable",
+        "microsoft-edge-stable",
+        "microsoft-edge",
+        "chromium",
+        "chromium-browser",
+        "vivaldi-stable",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/google-chrome",
+        "/usr/bin/brave-browser",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+    )
+    for b in binarios_linux:
+        ruta = shutil.which(b)
+        if ruta and not _es_wrapper_snap(ruta):
+            return ruta
+    return None
+
+
+def _limpiar_lock_huerfano_linux(directorio: Any) -> None:
+    """
+    En Linux, si la PC se apagó de golpe, Chromium deja un enlace simbólico 'SingletonLock'
+    apuntando a un PID inexistente y bloquea futuros inicios. Si el PID ya no existe en /proc,
+    se limpia con seguridad.
+    """
+    if platform.system().lower() != "linux":
+        return
+    try:
+        ruta_dir = os.fspath(directorio)
+        lock_path = os.path.join(ruta_dir, "SingletonLock")
+        if os.path.islink(lock_path):
+            destino = os.readlink(lock_path)
+            partes = destino.rsplit("-", 1)
+            if len(partes) == 2 and partes[1].isdigit():
+                pid = int(partes[1])
+                if not os.path.exists(f"/proc/{pid}"):
+                    for nombre in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+                        p_lock = os.path.join(ruta_dir, nombre)
+                        if os.path.lexists(p_lock):
+                            os.unlink(p_lock)
+    except Exception:
+        pass
+
+
 def _lanzar_contexto_persistente(
     p: Any,
     directorio: Any,
@@ -627,18 +700,35 @@ def _lanzar_contexto_persistente(
     modo_ligero: bool | None = None,
 ) -> Any:
     """
-    Lanza un contexto persistente ocultando las banderas de automatización
-    (--enable-automation y AutomationControlled) e incluyendo banderas de ahorro extremo
-    de RAM, CPU y disco duro (HDD) para PCs con Intel Celeron (2011) y 2 GB de RAM.
+    Lanza un contexto persistente compatible con Windows 10/11 y todas las distribuciones de Linux
+    (X11 y Wayland), ocultando las banderas de automatización (--enable-automation y AutomationControlled)
+    e incluyendo banderas de ahorro extremo de RAM, CPU y disco duro (HDD) para PCs con
+    Intel Celeron (2011) y 2 GB de RAM.
     """
     if modo_ligero is None:
         modo_ligero = config.MODO_BAJOS_RECURSOS
+
+    es_linux = platform.system().lower() == "linux"
+    if es_linux:
+        _limpiar_lock_huerfano_linux(directorio)
 
     argumentos_base = [
         "--disable-blink-features=AutomationControlled",
         "--no-default-browser-check",
         "--no-first-run",
+        "--password-store=basic",
     ]
+
+    if es_linux:
+        # Compatibilidad universal en Linux: /dev/shm pequeño, X11/Wayland y sandbox de usuario
+        argumentos_base.extend(
+            [
+                "--disable-dev-shm-usage",
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--ozone-platform-hint=auto",
+            ]
+        )
 
     if modo_ligero:
         argumentos_base.extend(
@@ -662,19 +752,32 @@ def _lanzar_contexto_persistente(
             ]
         )
 
+    user_agent_os = (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        if es_linux
+        else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+
     opciones_comunes = {
         "user_data_dir": str(directorio),
         "headless": headless,
         "viewport": {"width": 1024, "height": 680} if modo_ligero else {"width": 1280, "height": 800},
         "ignore_default_args": ["--enable-automation"],
         "args": argumentos_base,
-        "user_agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/131.0.0.0 Safari/537.36"
-        ),
+        "user_agent": user_agent_os,
     }
-    for canal in ("chrome", "msedge"):
+
+    if es_linux:
+        binario_linux = _detectar_ejecutable_navegador_linux()
+        if binario_linux:
+            try:
+                return p.chromium.launch_persistent_context(
+                    executable_path=binario_linux, **opciones_comunes
+                )
+            except Exception:
+                pass
+
+    for canal in ("chrome", "msedge", "chromium"):
         try:
             return p.chromium.launch_persistent_context(channel=canal, **opciones_comunes)
         except Exception:

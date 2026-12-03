@@ -10,8 +10,10 @@ Incluye:
 
 import logging
 import os
+import platform
 import queue
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -98,6 +100,47 @@ class QueueLogHandler(logging.Handler):
             pass
 
 
+def _abrir_con_sistema(objetivo: str) -> bool:
+    """
+    Abre un archivo local o enlace web de forma segura en Windows, Linux y macOS.
+    En Linux limpia LD_LIBRARY_PATH (necesario si corre compilado con PyInstaller)
+    para que xdg-open / Firefox / LibreOffice abran sin errores de librerías.
+    """
+    sistema = platform.system().lower()
+    try:
+        if sistema == "windows":
+            if objetivo.startswith(("http://", "https://")):
+                webbrowser.open(objetivo)
+            elif hasattr(os, "startfile"):
+                os.startfile(objetivo)  # type: ignore[attr-defined]
+            return True
+        if sistema == "linux":
+            env_limpio = os.environ.copy()
+            if "LD_LIBRARY_PATH_ORIG" in env_limpio:
+                env_limpio["LD_LIBRARY_PATH"] = env_limpio["LD_LIBRARY_PATH_ORIG"]
+            elif getattr(sys, "frozen", False):
+                env_limpio.pop("LD_LIBRARY_PATH", None)
+            if shutil.which("xdg-open"):
+                subprocess.Popen(
+                    ["xdg-open", objetivo],
+                    env=env_limpio,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return True
+            if objetivo.startswith(("http://", "https://")):
+                webbrowser.open(objetivo)
+                return True
+            return False
+        if sistema == "darwin":
+            subprocess.Popen(["open", objetivo], start_new_session=True)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 class JobFinderDesktopApp(ctk.CTk):
     """Ventana principal moderna y amigable de Job Finder PC."""
 
@@ -105,8 +148,13 @@ class JobFinderDesktopApp(ctk.CTk):
         super().__init__()
 
         self.title("Job Finder PC — Buscador y Auto-Postulador Inteligente de Empleo en El Salvador")
-        self.geometry("1260x830")
-        self.minsize(1080, 720)
+        # Ajustar tamaño dinámicamente a pantallas de portátiles (1366x768, 1024x768, etc.)
+        ancho_pant = self.winfo_screenwidth()
+        alto_pant = self.winfo_screenheight()
+        ancho_win = min(1240, max(880, ancho_pant - 40))
+        alto_win = min(800, max(580, alto_pant - 80))
+        self.geometry(f"{ancho_win}x{alto_win}")
+        self.minsize(min(880, ancho_win), min(580, alto_win))
 
         inicializar_bd()
         config.recargar_configuracion()
@@ -380,9 +428,12 @@ class JobFinderDesktopApp(ctk.CTk):
             font=ctk.CTkFont(size=13, weight="bold"),
         ).grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
 
+        fuente_mono = (
+            "Monospace" if platform.system().lower() == "linux" else "Consolas"
+        )
         self.txt_consola = ctk.CTkTextbox(
             frame_consola,
-            font=ctk.CTkFont(family="Consolas", size=12),
+            font=ctk.CTkFont(family=fuente_mono, size=12),
             wrap="word",
             corner_radius=8,
         )
@@ -1155,7 +1206,7 @@ class JobFinderDesktopApp(ctk.CTk):
             frame_btns_gmail,
             text="❓ Crear código de 16 letras en Google",
             fg_color="gray35",
-            command=lambda: webbrowser.open("https://myaccount.google.com/apppasswords"),
+            command=lambda: _abrir_con_sistema("https://myaccount.google.com/apppasswords"),
         ).pack(side="right")
 
         # 3. WhatsApp Web
@@ -1254,6 +1305,9 @@ class JobFinderDesktopApp(ctk.CTk):
         frame_tabla.grid_rowconfigure(0, weight=1)
         frame_tabla.grid_columnconfigure(0, weight=1)
 
+        fuente_tabla = (
+            "DejaVu Sans" if platform.system().lower() == "linux" else "Segoe UI"
+        )
         style = ttk.Style()
         style.theme_use("default")
         style.configure(
@@ -1262,13 +1316,13 @@ class JobFinderDesktopApp(ctk.CTk):
             foreground="#f8fafc",
             rowheight=32,
             fieldbackground="#1e293b",
-            font=("Segoe UI", 10),
+            font=(fuente_tabla, 10),
         )
         style.configure(
             "Treeview.Heading",
             background="#0f172a",
             foreground="#ffffff",
-            font=("Segoe UI", 10, "bold"),
+            font=(fuente_tabla, 10, "bold"),
         )
         style.map("Treeview", background=[("selected", "#2563eb")])
 
@@ -1713,14 +1767,12 @@ class JobFinderDesktopApp(ctk.CTk):
         valores = self.tree.item(seleccion[0], "values")
         url = str(valores[8])
         if url.startswith("http"):
-            webbrowser.open(url)
+            _abrir_con_sistema(url)
 
     def _abrir_csv_empresas(self) -> None:
         ruta_csv = exportar_reporte_empresas_csv()
-        try:
-            os.startfile(str(ruta_csv))  # type: ignore[attr-defined]
-        except Exception:
-            messagebox.showinfo("Excel Guardado", f"Archivo guardado en:\n{ruta_csv}")
+        if not _abrir_con_sistema(str(ruta_csv)):
+            messagebox.showinfo("Reporte Guardado", f"Archivo guardado en:\n{ruta_csv}")
 
     def _limpiar_consola(self) -> None:
         self.txt_consola.delete("1.0", "end")
@@ -1791,9 +1843,13 @@ class JobFinderDesktopApp(ctk.CTk):
         ventana = ctk.CTkToplevel(self)
         ventana.title("Diagnóstico de Error — Job Finder PC")
         ventana.geometry("650x500")
-        ventana.minsize(560, 440)
+        ventana.minsize(540, 420)
         ventana.transient(self)
-        ventana.grab_set()
+        try:
+            ventana.wait_visibility()
+            ventana.grab_set()
+        except Exception:
+            pass
 
         def _al_cerrar() -> None:
             self.modal_error_abierto = False
@@ -1839,10 +1895,13 @@ class JobFinderDesktopApp(ctk.CTk):
             font=ctk.CTkFont(size=12, weight="bold"),
         ).pack(anchor="w", padx=20, pady=(2, 3))
 
+        fuente_diag = (
+            "Monospace" if platform.system().lower() == "linux" else "Consolas"
+        )
         txt_diag = ctk.CTkTextbox(
             ventana,
             height=190,
-            font=ctk.CTkFont(family="Consolas", size=11),
+            font=ctk.CTkFont(family=fuente_diag, size=11),
             corner_radius=8,
         )
         txt_diag.pack(fill="both", expand=True, padx=20, pady=(0, 10))
@@ -1917,7 +1976,18 @@ class JobFinderDesktopApp(ctk.CTk):
 
 
 def lanzar_interfaz_escritorio() -> None:
-    """Inicia la ventana gráfica de Job Finder PC."""
+    """Inicia la ventana gráfica de Job Finder PC (Windows y Linux)."""
+    if (
+        platform.system().lower() == "linux"
+        and not os.environ.get("DISPLAY")
+        and not os.environ.get("WAYLAND_DISPLAY")
+    ):
+        print(
+            "Error: No se detectó un entorno gráfico activo (DISPLAY / WAYLAND_DISPLAY). "
+            "Abre Job Finder PC desde el escritorio de Linux o usa 'python main.py --jornada' en modo consola."
+        )
+        sys.exit(1)
+
     app = JobFinderDesktopApp()
     app.mainloop()
 
