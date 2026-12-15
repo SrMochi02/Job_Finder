@@ -147,46 +147,53 @@ def enviar_whatsapp_en_pagina(
 
 def _lanzar_contexto_whatsapp(p: Any, directorio_sesion: Path) -> Any:
     """Lanza el navegador persistente para WhatsApp Web optimizado para Windows y cualquier distribución de Linux."""
+    from scraper import _detectar_navegador_sistema, _limpiar_lock_huerfano_linux
+
     directorio_sesion.mkdir(parents=True, exist_ok=True)
     es_linux = platform.system().lower() == "linux"
+    if es_linux:
+        _limpiar_lock_huerfano_linux(directorio_sesion)
+
     args_wa = [
         "--disable-blink-features=AutomationControlled",
         "--no-default-browser-check",
         "--no-first-run",
-        "--password-store=basic",
-        "--disable-gpu",
+        "--disable-background-mode",
+        "--disable-features=msEdgeStartupBoost",
         "--disable-dev-shm-usage",
         "--disable-extensions",
-        "--disable-background-networking",
         "--disable-sync",
         "--mute-audio",
-        "--renderer-process-limit=2",
         "--disk-cache-size=10485760",
     ]
+    if config.MODO_BAJOS_RECURSOS:
+        args_wa.extend(["--disable-gpu", "--renderer-process-limit=2"])
     if es_linux:
         args_wa.extend(
-            ["--no-sandbox", "--disable-setuid-sandbox", "--ozone-platform-hint=auto"]
+            [
+                "--password-store=basic",
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--ozone-platform-hint=auto",
+            ]
         )
 
-    opciones = {
+    opciones: dict[str, Any] = {
         "user_data_dir": str(directorio_sesion),
         "headless": False,
         "viewport": {"width": 1024, "height": 680},
         "ignore_default_args": ["--enable-automation"],
         "args": args_wa,
     }
-    if es_linux:
-        from scraper import _detectar_ejecutable_navegador_linux, _limpiar_lock_huerfano_linux
 
-        _limpiar_lock_huerfano_linux(directorio_sesion)
-        binario_linux = _detectar_ejecutable_navegador_linux()
-        if binario_linux:
-            try:
-                return p.chromium.launch_persistent_context(
-                    executable_path=binario_linux, **opciones
-                )
-            except Exception:
-                pass
+    _nombre_nav, ruta_nav = _detectar_navegador_sistema()
+    if ruta_nav:
+        try:
+            return p.chromium.launch_persistent_context(
+                executable_path=ruta_nav, **opciones
+            )
+        except Exception:
+            pass
 
     for canal in ("chrome", "msedge", "chromium"):
         try:
@@ -197,26 +204,28 @@ def _lanzar_contexto_whatsapp(p: Any, directorio_sesion: Path) -> Any:
 
 
 def iniciar_sesion_whatsapp(
-    directorio_sesion: Path = WHATSAPP_SESSION_DIR,
+    directorio_sesion: Path | None = None,
     esperar_cierre_navegador: bool = False,
-) -> None:
+) -> tuple[bool, str]:
     """
     Abre WhatsApp Web en el perfil persistente (whatsapp_session/) para que el usuario
     escanee el código QR con calma una sola vez y deje sincronizados sus chats.
     """
+    ruta_sesion = directorio_sesion or config.WHATSAPP_SESSION_DIR
     logger.info(
         "Abriendo WhatsApp Web en %s para vincular código QR...",
-        directorio_sesion,
+        ruta_sesion,
     )
     with sync_playwright() as p:
         try:
-            contexto = _lanzar_contexto_whatsapp(p, directorio_sesion)
+            contexto = _lanzar_contexto_whatsapp(p, ruta_sesion)
         except Exception as exc:
-            logger.error(
-                "No se pudo abrir WhatsApp Web porque otra ventana ya está usando la sesión: %s",
-                exc,
+            msg_err = (
+                "No se pudo abrir WhatsApp Web. Verifica tener Google Chrome o Microsoft Edge "
+                f"instalado y que no haya otra ventana de WhatsApp de Job Finder abierta. ({exc})"
             )
-            return
+            logger.error(msg_err)
+            return False, msg_err
 
         pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
         pagina.goto("https://web.whatsapp.com/", wait_until="domcontentloaded")
@@ -237,7 +246,7 @@ def iniciar_sesion_whatsapp(
         else:
             print("\n" + "=" * 80)
             print(
-                f"1. Escanea el código QR en la ventana de WhatsApp Web con tu celular ({REMITENTE_TELEFONO or 'tu número'})."
+                f"1. Escanea el código QR en la ventana de WhatsApp Web con tu celular ({config.REMITENTE_TELEFONO or 'tu número'})."
             )
             print("2. Espera unos segundos a que carguen tus chats en pantalla.")
             print("3. Cuando ya veas tus chats cargados, vuelve a esta ventana negra y presiona ENTER.")
@@ -248,6 +257,7 @@ def iniciar_sesion_whatsapp(
                 time.sleep(30)
             finally:
                 contexto.close()
+    return True, "Ventana de WhatsApp Web cerrada. Tu sesión quedó guardada en esta computadora."
     logger.info("Sesión de WhatsApp Web guardada exitosamente en %s", directorio_sesion)
 
 

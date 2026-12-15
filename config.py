@@ -6,6 +6,8 @@ idiomas adicionales, filtros de nivel académico y búsqueda por interés/salari
 """
 
 import os
+import platform
+import shutil
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
@@ -16,17 +18,68 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = Path(__file__).resolve().parent
 
-load_dotenv(BASE_DIR / ".env")
+
+def _determinar_directorio_datos() -> Path:
+    """
+    Si la carpeta del programa (BASE_DIR) tiene permisos de escritura, guarda todo ahí (modo portable).
+    Si el usuario lo instaló en una carpeta protegida (ej. C:\\Program Files o /opt), usa automáticamente
+    una carpeta propia con permisos completos en AppData (Windows) o ~/.local/share (Linux).
+    """
+    try:
+        prueba = BASE_DIR / ".jobfinder_write_test"
+        prueba.write_text("ok", encoding="utf-8")
+        prueba.unlink(missing_ok=True)
+        return BASE_DIR
+    except Exception:
+        if platform.system().lower() == "windows":
+            base_user = Path(
+                os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+            )
+            data_dir = (base_user / "JobFinderPC").resolve()
+        else:
+            base_user = Path(
+                os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+            )
+            data_dir = (base_user / "JobFinderPC").resolve()
+        data_dir.mkdir(parents=True, exist_ok=True)
+        return data_dir
+
+
+DATA_DIR: Path = _determinar_directorio_datos()
+
+
+def _asegurar_archivo_env() -> Path:
+    """Crea automáticamente un archivo .env limpio en el primer arranque en cualquier PC nueva."""
+    env_path = DATA_DIR / ".env"
+    if not env_path.exists():
+        plantilla = BASE_DIR / ".env.example"
+        try:
+            if plantilla.exists():
+                shutil.copy2(plantilla, env_path)
+            else:
+                env_path.write_text(
+                    "UBICACION_OBJETIVO=San Miguel\nPAGINAS_MAXIMAS=8\n"
+                    "AUTO_POSTULAR_PORTAL=True\nMODO_BAJOS_RECURSOS=True\n"
+                    "MAX_WHATSAPP_POR_DIA=0\n",
+                    encoding="utf-8",
+                )
+        except Exception:
+            pass
+    return env_path
+
+
+ENV_PATH: Path = _asegurar_archivo_env()
+load_dotenv(ENV_PATH)
 
 
 def _resolver_ruta_base(valor_env: str | None, nombre_default: str) -> Path:
-    """Resuelve rutas relativas siempre respecto a BASE_DIR (crucial para accesos directos .desktop en Linux)."""
+    """Resuelve rutas relativas siempre respecto a DATA_DIR (compatible con cualquier PC y .desktop en Linux)."""
     raw = (valor_env or "").strip()
     if not raw:
-        return (BASE_DIR / nombre_default).resolve()
+        return (DATA_DIR / nombre_default).resolve()
     p = Path(raw).expanduser()
     if not p.is_absolute():
-        return (BASE_DIR / p).resolve()
+        return (DATA_DIR / p).resolve()
     return p.resolve()
 
 # Credenciales de Gmail y datos del remitente (se cargan desde el archivo .env local de cada usuario)
@@ -612,7 +665,7 @@ def recargar_configuracion() -> None:
     global PALABRAS_EXCLUIDAS, HORA_INICIO_JORNADA, HORA_FIN_JORNADA, INTERVALO_CICLO_MINUTOS
     global MAX_EMAILS_POR_DIA, MAX_WHATSAPP_POR_DIA
 
-    load_dotenv(BASE_DIR / ".env", override=True)
+    load_dotenv(ENV_PATH, override=True)
     GMAIL_USER = os.getenv("GMAIL_USER", "")
     GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "")
     REMITENTE_NOMBRE = os.getenv("REMITENTE_NOMBRE", "")
@@ -697,7 +750,7 @@ def guardar_variables_env(nuevos_valores: dict[str, str]) -> None:
     Actualiza o inserta pares CLAVE=VALOR dentro del archivo .env preservando comentarios,
     y recarga la configuración en memoria inmediatamente.
     """
-    env_path = BASE_DIR / ".env"
+    env_path = ENV_PATH
     lineas_existentes: list[str] = []
     if env_path.exists():
         lineas_existentes = env_path.read_text(encoding="utf-8").splitlines()

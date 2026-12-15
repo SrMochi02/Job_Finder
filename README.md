@@ -48,7 +48,8 @@ Ve a la pestana **"2. Que Empleo Quiero"**:
 
 ### Paso 3: Conectar Cuentas y Buscar
 Ve a la pestana **"3. Conectar Cuentas"**:
-- Haz clic en **"Abrir Computrabajo e Iniciar Sesion"**. Inicia sesion con tu cuenta en la ventana que se abre y luego **cierra esa ventana del navegador** para que tu sesion quede guardada.
+- Haz clic en **"Abrir Computrabajo (Iniciar Sesion o Registrarse)"**. Se abrira tu navegador normal (Chrome, Edge o Brave) sin bloqueos: puedes crear tu cuenta nueva, entrar con Google o con tu correo y contrasena.
+- Cuando ya veas tu nombre o "Mi CV" arriba, **cierra esa ventana del navegador**. El programa comprobara automaticamente que tu sesion quedo activa (tambien tienes los botones **"Verificar Sesion"** y **"Reiniciar / Cambiar Cuenta"** si necesitas cambiar de usuario).
 - (Opcional) Si quieres que el programa envie tu CV por correo cuando una oferta publique el correo de Recursos Humanos, escribe tu Gmail y tu codigo de 16 letras de Google.
 - Finalmente, regresa a **"Panel de Inicio"** y presiona **"Buscar Trabajo y Postularme Ahora"**.
 

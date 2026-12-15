@@ -332,12 +332,15 @@ Incluye un catálogo completo con las **16 categorías laborales de El Salvador*
 ### 🌐 1. Conectar tu Cuenta de Computrabajo (Paso Principal)
 Para que el asistente pueda postularse con tu perfil de Computrabajo:
 1. Asegúrate de no tener otras ventanas del navegador del programa abiertas.
-2. Haz clic en el botón naranja **`🔑 Abrir Computrabajo e Iniciar Sesión`**.
-3. Se abrirá una ventana de Chrome/Edge en `https://sv.computrabajo.com/`.
-4. Inicia sesión con tu correo y contraseña de Computrabajo (o con tu botón de Google).
+2. Haz clic en el botón naranja **`🔑 Abrir Computrabajo (Iniciar Sesión o Registrarse)`**.
+3. Se abrirá tu navegador normal instalado en la computadora (Google Chrome, Microsoft Edge o Brave) **sin bloqueos de automatización**, directamente en `https://candidato.sv.computrabajo.com/`.
+4. Puedes **crear una cuenta nueva**, entrar con **Continuar con Google** o iniciar sesión con tu correo y contraseña normalmente.
 5. *(Recomendado)* Verifica en la sección **"Mi CV"** de Computrabajo que ya tengas subida tu foto formal de perfil, tu archivo PDF del CV y tu carta de presentación.
-6. Cuando ya veas tu nombre arriba a la derecha en Computrabajo, **simplemente cierra esa ventana del navegador con la `X`**.
-7. Aparecerá el mensaje **`"Tu sesión de Computrabajo quedó guardada en tu computadora"`**. ¡No tendrás que volver a iniciar sesión en los próximos ciclos!
+6. Cuando ya veas tu nombre o **"Mi CV"** arriba en Computrabajo, **cierra esa ventana del navegador con la `X`**.
+7. El programa comprobará automáticamente si la sesión quedó activa:
+   - Si todo salió bien, el estado cambiará a verde (**`✔ Sesión de Computrabajo ACTIVA y verificada`**).
+   - Si cerraste la ventana antes de terminar de entrar, te avisará con claridad para que vuelvas a intentarlo.
+   - Además cuentas con los botones **`🔍 Verificar Sesión`** (para comprobar en cualquier momento si sigues conectado) y **`🔄 Reiniciar / Cambiar Cuenta`** (por si deseas borrar la sesión y entrar con otra cuenta).
 
 ---
 

@@ -13,7 +13,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from config import BASE_DIR, DB_PATH, UBICACION_OBJETIVO
+from config import DATA_DIR, DB_PATH, UBICACION_OBJETIVO
 from parser import es_oferta_excluida
 
 COLUMNAS_ADICIONALES_VACANTES: dict[str, str] = {
@@ -502,7 +502,7 @@ def obtener_directorio_empresas(db_path: Path = DB_PATH) -> list[dict[str, Any]]
 
 
 def exportar_reporte_empresas_csv(
-    ruta_csv: Path = BASE_DIR / "reporte_empresas.csv",
+    ruta_csv: Path = DATA_DIR / "reporte_empresas.csv",
     db_path: Path = DB_PATH,
 ) -> Path:
     """

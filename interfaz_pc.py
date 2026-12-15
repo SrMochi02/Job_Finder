@@ -41,7 +41,12 @@ from database import (
 )
 from mailer import enviar_correo_individual, enviar_reporte_error_diagnostico
 from main import ejecutar_flujo_completo
-from scraper import iniciar_sesion_portales
+from scraper import (
+    iniciar_sesion_portales,
+    limpiar_sesion_computrabajo,
+    obtener_info_navegador,
+    verificar_sesion_computrabajo,
+)
 from whatsapp import iniciar_sesion_whatsapp
 
 ctk.set_appearance_mode("Dark")
@@ -803,7 +808,7 @@ class JobFinderDesktopApp(ctk.CTk):
         if not ruta:
             return
         origen = Path(ruta).resolve()
-        destino = (config.BASE_DIR / "cv_postulante.pdf").resolve()
+        destino = (config.DATA_DIR / "cv_postulante.pdf").resolve()
         try:
             if origen != destino:
                 shutil.copy2(origen, destino)
@@ -1124,23 +1129,77 @@ class JobFinderDesktopApp(ctk.CTk):
 
         ctk.CTkLabel(
             frame_ct,
-            text="Haz clic en el botón naranja, inicia sesión en tu cuenta de Computrabajo y luego CIERRA esa ventana del navegador.\n"
-            "Con eso el asistente ya podrá presionar 'Postularme' y contestar las preguntas de las empresas por ti.",
+            text="1) Haz clic en el botón naranja: se abrirá tu navegador normal en Computrabajo (sin bloqueos).\n"
+            "2) Puedes REGISTRARTE, entrar con Google o iniciar sesión con tu correo y contraseña.\n"
+            "3) Cuando ya veas tu nombre o 'Mi CV' en pantalla, CIERRA esa ventana del navegador para verificar y guardar tu sesión.",
             font=ctk.CTkFont(size=12),
-            text_color="gray70",
+            text_color="gray75",
             justify="left",
-        ).pack(anchor="w", padx=16, pady=(0, 10))
+        ).pack(anchor="w", padx=16, pady=(0, 8))
 
-        ctk.CTkButton(
+        ctk.CTkLabel(
             frame_ct,
-            text="🔑 Abrir Computrabajo e Iniciar Sesión",
-            font=ctk.CTkFont(size=14, weight="bold"),
+            text=f"🖥 Navegador detectado en esta PC: {obtener_info_navegador()}",
+            font=ctk.CTkFont(size=12),
+            text_color=("#1d4ed8", "#93c5fd"),
+        ).pack(anchor="w", padx=16, pady=(0, 4))
+
+        tiene_perfil_ct = (
+            config.PORTAL_SESSION_DIR.exists()
+            and any(config.PORTAL_SESSION_DIR.iterdir())
+        )
+        self.lbl_estado_computrabajo = ctk.CTkLabel(
+            frame_ct,
+            text=(
+                "● Estado: Perfil detectado (haz clic en 'Verificar Sesión' para comprobar)"
+                if tiene_perfil_ct
+                else "● Estado: Sin conectar aún — inicia sesión para activar la auto-postulación"
+            ),
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#f59e0b",
+        )
+        self.lbl_estado_computrabajo.pack(anchor="w", padx=16, pady=(0, 10))
+
+        frame_btns_ct = ctk.CTkFrame(frame_ct, fg_color="transparent")
+        frame_btns_ct.pack(fill="x", padx=16, pady=(0, 14))
+
+        self.btn_login_ct = ctk.CTkButton(
+            frame_btns_ct,
+            text="🔑 Abrir Computrabajo (Iniciar Sesión o Registrarse)",
+            font=ctk.CTkFont(size=13, weight="bold"),
             fg_color="#f59e0b",
             hover_color="#d97706",
             height=42,
             corner_radius=10,
             command=self._abrir_login_computrabajo_thread,
-        ).pack(anchor="w", padx=16, pady=(0, 14))
+        )
+        self.btn_login_ct.pack(side="left", padx=(0, 8))
+
+        self.btn_verificar_ct = ctk.CTkButton(
+            frame_btns_ct,
+            text="🔍 Verificar Sesión",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            fg_color="#2563eb",
+            hover_color="#1d4ed8",
+            height=42,
+            width=155,
+            corner_radius=10,
+            command=self._verificar_sesion_computrabajo_thread,
+        )
+        self.btn_verificar_ct.pack(side="left", padx=6)
+
+        self.btn_reset_ct = ctk.CTkButton(
+            frame_btns_ct,
+            text="🔄 Reiniciar / Cambiar Cuenta",
+            font=ctk.CTkFont(size=12),
+            fg_color="gray35",
+            hover_color="gray25",
+            height=42,
+            width=185,
+            corner_radius=10,
+            command=self._reiniciar_sesion_computrabajo,
+        )
+        self.btn_reset_ct.pack(side="right")
 
         # 2. Gmail
         frame_gmail = ctk.CTkFrame(scroll, corner_radius=12)
@@ -1538,35 +1597,107 @@ class JobFinderDesktopApp(ctk.CTk):
     # =========================================================================
     # ACCIONES EN SEGUNDO PLANO
     # =========================================================================
+    def _set_botones_computrabajo(self, habilitado: bool) -> None:
+        estado = "normal" if habilitado else "disabled"
+        self.btn_login_ct.configure(state=estado)
+        self.btn_verificar_ct.configure(state=estado)
+        self.btn_reset_ct.configure(state=estado)
+
     def _abrir_login_computrabajo_thread(self) -> None:
+        self._set_botones_computrabajo(False)
+        self.lbl_estado_computrabajo.configure(
+            text="● Estado: Navegador abierto — inicia sesión o regístrate y CIERRA la ventana al terminar...",
+            text_color="#3b82f6",
+        )
+
         def _tarea() -> None:
             logging.getLogger("gui").info(
-                "Abriendo Computrabajo... Inicia sesión con tu cuenta y luego CIERRA esa ventana del navegador."
+                "Abriendo Computrabajo en tu navegador nativo... Inicia sesión (o regístrate) y luego CIERRA esa ventana."
             )
-            iniciar_sesion_portales(esperar_cierre_navegador=True)
-            self.after(
-                0,
-                lambda: messagebox.showinfo(
-                    "Cuenta Conectada",
-                    "Tu sesión de Computrabajo quedó guardada en tu computadora.",
-                ),
-            )
+            ok, msg = iniciar_sesion_portales(esperar_cierre_navegador=True)
+
+            def _actualizar_ui() -> None:
+                self._set_botones_computrabajo(True)
+                if ok:
+                    self.lbl_estado_computrabajo.configure(
+                        text="✔ Estado: Sesión de Computrabajo ACTIVA y verificada",
+                        text_color="#10b981",
+                    )
+                    messagebox.showinfo("Cuenta Conectada y Verificada", msg)
+                else:
+                    self.lbl_estado_computrabajo.configure(
+                        text="⚠ Estado: Sesión NO detectada — intenta iniciar sesión de nuevo",
+                        text_color="#ef4444",
+                    )
+                    messagebox.showwarning("Sesión no iniciada todavía", msg)
+
+            self.after(0, _actualizar_ui)
 
         threading.Thread(target=_tarea, daemon=True).start()
+
+    def _verificar_sesion_computrabajo_thread(self) -> None:
+        self._set_botones_computrabajo(False)
+        self.lbl_estado_computrabajo.configure(
+            text="● Estado: Comprobando si tu sesión de Computrabajo está activa...",
+            text_color="#3b82f6",
+        )
+
+        def _tarea() -> None:
+            ok, msg = verificar_sesion_computrabajo()
+
+            def _actualizar_ui() -> None:
+                self._set_botones_computrabajo(True)
+                if ok:
+                    self.lbl_estado_computrabajo.configure(
+                        text="✔ Estado: Sesión de Computrabajo ACTIVA y verificada",
+                        text_color="#10b981",
+                    )
+                    messagebox.showinfo("Sesión Activa", msg)
+                else:
+                    self.lbl_estado_computrabajo.configure(
+                        text="⚠ Estado: Sin sesión activa en Computrabajo",
+                        text_color="#f59e0b",
+                    )
+                    messagebox.showwarning("Sesión no detectada", msg)
+
+            self.after(0, _actualizar_ui)
+
+        threading.Thread(target=_tarea, daemon=True).start()
+
+    def _reiniciar_sesion_computrabajo(self) -> None:
+        confirmar = messagebox.askyesno(
+            "Reiniciar sesión de Computrabajo",
+            "Esto cerrará y borrará la sesión guardada en esta PC para que puedas entrar con una cuenta nueva o resolver problemas de acceso.\n\n"
+            "¿Deseas continuar?",
+        )
+        if not confirmar:
+            return
+        ok, msg = limpiar_sesion_computrabajo()
+        if ok:
+            self.lbl_estado_computrabajo.configure(
+                text="● Estado: Sesión reiniciada — haz clic en 'Abrir Computrabajo' para entrar",
+                text_color="#f59e0b",
+            )
+            messagebox.showinfo("Sesión Reiniciada", msg)
+        else:
+            messagebox.showerror("No se pudo reiniciar", msg)
 
     def _abrir_login_whatsapp_thread(self) -> None:
         def _tarea() -> None:
             logging.getLogger("gui").info(
                 "Abriendo WhatsApp Web... Escanea el código QR y luego CIERRA esa ventana del navegador."
             )
-            iniciar_sesion_whatsapp(esperar_cierre_navegador=True)
-            self.after(
-                0,
-                lambda: messagebox.showinfo(
-                    "WhatsApp Conectado",
-                    "Tu sesión de WhatsApp Web quedó guardada.",
-                ),
-            )
+            ok, msg = iniciar_sesion_whatsapp(esperar_cierre_navegador=True)
+            if ok:
+                self.after(
+                    0,
+                    lambda: messagebox.showinfo("WhatsApp Conectado", msg),
+                )
+            else:
+                self.after(
+                    0,
+                    lambda: messagebox.showerror("Error al abrir WhatsApp Web", msg),
+                )
 
         threading.Thread(target=_tarea, daemon=True).start()
 

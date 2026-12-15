@@ -13,6 +13,8 @@ import platform
 import random
 import re
 import shutil
+import subprocess
+import sys
 import time
 from typing import Any
 from urllib.parse import urljoin
@@ -562,6 +564,93 @@ def _rellenar_encuesta_y_carta_portal(pagina: Page, titulo_puesto: str) -> None:
         logger.debug("Aviso al rellenar encuesta/carta opcional: %s", exc)
 
 
+def _pagina_requiere_login(pagina: Page) -> bool:
+    """
+    Detecta de forma confiable si Computrabajo redirigió a una pantalla de inicio de sesión/registro
+    o si mostró un modal emergente pidiendo correo/contraseña o 'Continuar con Google'.
+    """
+    try:
+        url_actual = (pagina.url or "").lower()
+        if any(
+            kw in url_actual
+            for kw in (
+                "/acceso",
+                "/login",
+                "candidato/login",
+                "/registro",
+                "/ingresar",
+                "signin",
+                "accounts.google.com",
+            )
+        ):
+            return True
+
+        # Revisar si apareció un modal de inicio de sesión / registro encima de la oferta
+        indicador_modal = pagina.query_selector(
+            "input[type='password']:visible, "
+            "button:has-text('Continuar con Google'):visible, "
+            "a:has-text('Continuar con Google'):visible, "
+            "h1:has-text('Inicia sesión'):visible, "
+            "h2:has-text('Inicia sesión'):visible, "
+            "h2:has-text('Ingresa tu email'):visible, "
+            "div:has-text('Inicia sesión o regístrate'):visible"
+        )
+        if indicador_modal and indicador_modal.is_visible():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _pagina_esta_autenticada_computrabajo(pagina: Page) -> bool:
+    """
+    Verifica si el perfil actual dentro de Computrabajo tiene una sesión de candidato
+    realmente iniciada y activa (no solo la página pública).
+    """
+    try:
+        if _pagina_requiere_login(pagina):
+            return False
+
+        url_actual = (pagina.url or "").lower()
+        if "candidato.sv.computrabajo.com" in url_actual and not any(
+            x in url_actual for x in ("acceso", "login", "registro", "ingresar")
+        ):
+            # En el panel de candidato autenticado aparecen menús de CV / postulaciones / notificaciones
+            nodo_panel = pagina.query_selector(
+                "a:has-text('Mi CV'), a:has-text('Mis postulaciones'), "
+                "a:has-text('Notificaciones'), a:has-text('Cerrar sesión'), "
+                "button:has-text('Cerrar sesión'), [data-lc='UserMenu']"
+            )
+            if nodo_panel:
+                return True
+
+        # En el portal principal sv.computrabajo.com, si ya está autenticado muestra Notificaciones o Mi CV
+        nodo_logueado = pagina.query_selector(
+            "a:has-text('Notificaciones'), a:has-text('Mi CV'), "
+            "a:has-text('Mis postulaciones'), a:has-text('Cerrar sesión'), "
+            "div.user_nav, span.user_name, a[href*='candidato.sv.computrabajo.com/Candidate']"
+        )
+        if nodo_logueado:
+            return True
+
+        # Verificar también si existen cookies de sesión de candidato en el contexto
+        cookies = pagina.context.cookies("https://sv.computrabajo.com")
+        nombres_cookies = {c.get("name", "").lower() for c in cookies}
+        if any(
+            k in nombres_cookies
+            for k in (".aspxauth", "ctauth", "auth", "candidateauth", "sessionid", "ct_user")
+        ):
+            # Confirmar que NO esté visible el botón "Ingresar" de invitado
+            btn_ingresar = pagina.query_selector(
+                "a:has-text('Ingresar'):visible, a:has-text('Iniciar sesión'):visible"
+            )
+            if not btn_ingresar:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def intentar_postular_en_portal(
     pagina: Page, nombre_portal: str, titulo_puesto: str = "la vacante"
 ) -> str:
@@ -574,6 +663,9 @@ def intentar_postular_en_portal(
         return "NO"
 
     try:
+        if _pagina_requiere_login(pagina):
+            return "REQUIERE_LOGIN"
+
         aviso_ya_aplicado = pagina.query_selector(
             "div:has-text('Ya aplicaste a esta oferta'), span:has-text('Ya estás postulado')"
         )
@@ -591,8 +683,7 @@ def intentar_postular_en_portal(
         boton.click(timeout=5000)
         time.sleep(2.5)
 
-        url_actual = pagina.url.lower()
-        if "login" in url_actual or "acceso" in url_actual or "candidato/login" in url_actual:
+        if _pagina_requiere_login(pagina):
             return "REQUIERE_LOGIN"
 
         # Si tras hacer clic se abre una pantalla de encuesta/preguntas o carta de presentación, rellenarla
@@ -613,8 +704,7 @@ def intentar_postular_en_portal(
             except Exception:
                 pass
 
-        url_post = pagina.url.lower()
-        if "login" in url_post or "acceso" in url_post:
+        if _pagina_requiere_login(pagina):
             return "REQUIERE_LOGIN"
 
         return "SI (Auto-postulado)"
@@ -635,6 +725,60 @@ def _es_wrapper_snap(ruta: str) -> bool:
     except Exception:
         pass
     return False
+
+
+def _detectar_navegador_windows() -> tuple[str, str | None]:
+    """
+    Busca en Windows 10/11 todos los navegadores reales instalados (Chrome 64/32/LocalAppData,
+    Microsoft Edge 64/32/LocalAppData, Brave) incluyendo consultas al Registro de Windows,
+    para que la app funcione de inmediato en CUALQUIER computadora sin descargar nada extra.
+    """
+    if platform.system().lower() != "windows":
+        return ("", None)
+
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    prog_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+
+    candidatos = [
+        ("Google Chrome", os.path.join(prog_files, "Google", "Chrome", "Application", "chrome.exe")),
+        ("Google Chrome", os.path.join(prog_x86, "Google", "Chrome", "Application", "chrome.exe")),
+        ("Google Chrome", os.path.join(local_app, "Google", "Chrome", "Application", "chrome.exe")),
+        ("Microsoft Edge", os.path.join(prog_x86, "Microsoft", "Edge", "Application", "msedge.exe")),
+        ("Microsoft Edge", os.path.join(prog_files, "Microsoft", "Edge", "Application", "msedge.exe")),
+        ("Microsoft Edge", os.path.join(local_app, "Microsoft", "Edge", "Application", "msedge.exe")),
+        ("Brave Browser", os.path.join(prog_files, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")),
+        ("Brave Browser", os.path.join(prog_x86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")),
+        ("Brave Browser", os.path.join(local_app, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")),
+    ]
+    for nombre, ruta in candidatos:
+        if ruta and os.path.isfile(ruta):
+            return (nombre, ruta)
+
+    # Respaldo: buscar en Registro de Windows (App Paths)
+    try:
+        import winreg  # type: ignore[import-not-found]
+
+        for nombre, exe_name in (
+            ("Google Chrome", "chrome.exe"),
+            ("Microsoft Edge", "msedge.exe"),
+            ("Brave Browser", "brave.exe"),
+        ):
+            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(
+                        hive,
+                        rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}",
+                    ) as key:
+                        ruta_reg, _ = winreg.QueryValueEx(key, "")
+                        if ruta_reg and os.path.isfile(ruta_reg):
+                            return (nombre, ruta_reg)
+                except OSError:
+                    continue
+    except Exception:
+        pass
+
+    return ("", None)
 
 
 def _detectar_ejecutable_navegador_linux() -> str | None:
@@ -666,6 +810,37 @@ def _detectar_ejecutable_navegador_linux() -> str | None:
         if ruta and not _es_wrapper_snap(ruta):
             return ruta
     return None
+
+
+def _detectar_navegador_sistema() -> tuple[str, str | None]:
+    """
+    Devuelve (nombre_legible, ruta_ejecutable) del navegador nativo disponible en Windows o Linux.
+    Garantiza que tanto el inicio de sesión como la búsqueda utilicen EXACTAMENTE el mismo navegador
+    para que las cookies y sesiones de Computrabajo se conserven al 100%.
+    """
+    sistema = platform.system().lower()
+    if sistema == "windows":
+        return _detectar_navegador_windows()
+    if sistema == "linux":
+        ruta = _detectar_ejecutable_navegador_linux()
+        if ruta:
+            base = os.path.basename(ruta).lower()
+            if "chrome" in base:
+                return ("Google Chrome", ruta)
+            if "edge" in base:
+                return ("Microsoft Edge", ruta)
+            if "brave" in base:
+                return ("Brave Browser", ruta)
+            return ("Chromium", ruta)
+    return ("Chromium Integrado", None)
+
+
+def obtener_info_navegador() -> str:
+    """Devuelve un texto amigable con el navegador detectado en la PC actual."""
+    nombre, ruta = _detectar_navegador_sistema()
+    if ruta:
+        return f"{nombre} (Detectado automáticamente)"
+    return "Chromium Integrado (Playwright)"
 
 
 def _limpiar_lock_huerfano_linux(directorio: Any) -> None:
@@ -701,9 +876,8 @@ def _lanzar_contexto_persistente(
 ) -> Any:
     """
     Lanza un contexto persistente compatible con Windows 10/11 y todas las distribuciones de Linux
-    (X11 y Wayland), ocultando las banderas de automatización (--enable-automation y AutomationControlled)
-    e incluyendo banderas de ahorro extremo de RAM, CPU y disco duro (HDD) para PCs con
-    Intel Celeron (2011) y 2 GB de RAM.
+    (X11 y Wayland), usando exactamente el mismo navegador nativo del sistema (sin falsificar User-Agent)
+    para mantener las sesiones y cookies de Computrabajo al 100%.
     """
     if modo_ligero is None:
         modo_ligero = config.MODO_BAJOS_RECURSOS
@@ -716,13 +890,14 @@ def _lanzar_contexto_persistente(
         "--disable-blink-features=AutomationControlled",
         "--no-default-browser-check",
         "--no-first-run",
-        "--password-store=basic",
+        "--disable-background-mode",
+        "--disable-features=msEdgeStartupBoost",
     ]
 
     if es_linux:
-        # Compatibilidad universal en Linux: /dev/shm pequeño, X11/Wayland y sandbox de usuario
         argumentos_base.extend(
             [
+                "--password-store=basic",
                 "--disable-dev-shm-usage",
                 "--no-sandbox",
                 "--disable-setuid-sandbox",
@@ -737,7 +912,6 @@ def _lanzar_contexto_persistente(
                 "--disable-software-rasterizer",
                 "--disable-dev-shm-usage",
                 "--disable-extensions",
-                "--disable-background-networking",
                 "--disable-sync",
                 "--disable-translate",
                 "--disable-default-apps",
@@ -752,30 +926,29 @@ def _lanzar_contexto_persistente(
             ]
         )
 
-    user_agent_os = (
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        if es_linux
-        else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    )
-
-    opciones_comunes = {
+    opciones_comunes: dict[str, Any] = {
         "user_data_dir": str(directorio),
         "headless": headless,
-        "viewport": {"width": 1024, "height": 680} if modo_ligero else {"width": 1280, "height": 800},
-        "ignore_default_args": ["--enable-automation"],
+        "ignore_default_args": [
+            "--enable-automation",
+            "--disable-popup-blocking",
+            "--disable-component-extensions-with-background-pages",
+        ],
         "args": argumentos_base,
-        "user_agent": user_agent_os,
     }
+    if modo_ligero and not headless:
+        opciones_comunes["viewport"] = {"width": 1024, "height": 680}
+    elif not headless:
+        opciones_comunes["no_viewport"] = True
 
-    if es_linux:
-        binario_linux = _detectar_ejecutable_navegador_linux()
-        if binario_linux:
-            try:
-                return p.chromium.launch_persistent_context(
-                    executable_path=binario_linux, **opciones_comunes
-                )
-            except Exception:
-                pass
+    _nombre_nav, ruta_nav = _detectar_navegador_sistema()
+    if ruta_nav:
+        try:
+            return p.chromium.launch_persistent_context(
+                executable_path=ruta_nav, **opciones_comunes
+            )
+        except Exception as exc:
+            logger.debug("Fallo al lanzar %s (%s), probando fallback...", ruta_nav, exc)
 
     for canal in ("chrome", "msedge", "chromium"):
         try:
@@ -789,7 +962,7 @@ def _activar_bloqueo_multimedia_bajos_recursos(pagina: Page) -> None:
     """
     Intercepta y bloquea imágenes pesadas, videos, fuentes web y trackers publicitarios
     para ahorrar hasta un 70% de memoria RAM, CPU y escrituras en disco duro (HDD)
-    durante el scraping y la auto-postulación.
+    sin interferir jamás con autenticación, Google Sign-In o captchas.
     """
     tipos_bloqueados = {"image", "media", "font"}
     dominios_basura = (
@@ -801,14 +974,25 @@ def _activar_bloqueo_multimedia_bajos_recursos(pagina: Page) -> None:
         "hotjar.com",
         "clarity.ms",
     )
+    dominios_protegidos = (
+        "accounts.google.com",
+        "recaptcha",
+        "cloudflare",
+        "turnstile",
+        "hcaptcha",
+        "candidato.sv.computrabajo.com",
+    )
 
     def _interceptar(route: Any) -> None:
         try:
             req = route.request
+            url_low = req.url.lower()
+            if any(p in url_low for p in dominios_protegidos):
+                route.continue_()
+                return
             if req.resource_type in tipos_bloqueados:
                 route.abort()
                 return
-            url_low = req.url.lower()
             if any(d in url_low for d in dominios_basura):
                 route.abort()
                 return
@@ -839,63 +1023,214 @@ def _construir_url_busqueda(nombre_portal: str, pagina: int) -> str:
     return PORTALES_CONFIG[nombre_portal]["url_busqueda"].format(pagina=pagina)
 
 
-def iniciar_sesion_portales(esperar_cierre_navegador: bool = False) -> None:
+def verificar_sesion_computrabajo() -> tuple[bool, str]:
     """
-    Abre el navegador con el perfil persistente (portal_session/) en Computrabajo
-    para que el usuario inicie sesión una sola vez y quede guardada para las auto-postulaciones.
-    Si `esperar_cierre_navegador=True` (modo interfaz gráfica), espera hasta que el usuario
-    cierre la ventana del navegador en lugar de pedir ENTER en consola.
+    Comprueba de manera real (sin mostrar ventana) si el perfil guardado en portal_session/
+    tiene una sesión activa y autenticada en Computrabajo El Salvador.
     """
-    config.PORTAL_SESSION_DIR.mkdir(parents=True, exist_ok=True)
-    logger.info(
-        "Abriendo navegador persistente en %s para iniciar sesión en Computrabajo...",
-        config.PORTAL_SESSION_DIR,
-    )
-    with sync_playwright() as p:
-        try:
-            contexto = _lanzar_contexto_persistente(
-                p, config.PORTAL_SESSION_DIR, headless=False
-            )
-        except Exception as exc:
-            logger.error(
-                "No se pudo abrir el navegador porque ya tienes otra ventana de Chromium/JobFinder abierta. "
-                "Cierra primero las ventanas abiertas de Chromium e intenta de nuevo. Detalle: %s",
-                exc,
-            )
-            return
-
-        pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
-        pagina.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+    if not config.PORTAL_SESSION_DIR.exists():
+        return (
+            False,
+            "Aún no has iniciado sesión en Computrabajo en esta computadora.",
         )
-        pagina.goto("https://sv.computrabajo.com/", wait_until="domcontentloaded")
-        if esperar_cierre_navegador:
-            logger.info(
-                "Inicia sesión en Computrabajo y cierra la ventana del navegador cuando termines para guardar tu sesión."
+
+    try:
+        with sync_playwright() as p:
+            contexto = _lanzar_contexto_persistente(
+                p, config.PORTAL_SESSION_DIR, headless=True, modo_ligero=False
             )
             try:
-                while contexto.pages:
-                    time.sleep(1.0)
-            except Exception:
-                pass
+                pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
+                pagina.goto(
+                    "https://candidato.sv.computrabajo.com/",
+                    wait_until="domcontentloaded",
+                    timeout=20000,
+                )
+                time.sleep(2.0)
+                if _pagina_esta_autenticada_computrabajo(pagina):
+                    return (
+                        True,
+                        "Sesión de Computrabajo ACTIVA y verificada. Ya puedes auto-postularte.",
+                    )
+                # Comprobar también el portal principal
+                pagina.goto(
+                    "https://sv.computrabajo.com/",
+                    wait_until="domcontentloaded",
+                    timeout=20000,
+                )
+                time.sleep(1.5)
+                if _pagina_esta_autenticada_computrabajo(pagina):
+                    return (
+                        True,
+                        "Sesión de Computrabajo ACTIVA y verificada. Ya puedes auto-postularte.",
+                    )
+                return (
+                    False,
+                    "No se detectó ninguna sesión iniciada en Computrabajo. "
+                    "Abre Computrabajo, inicia sesión hasta ver tu nombre o 'Mi CV' arriba y luego cierra la ventana.",
+                )
             finally:
                 try:
                     contexto.close()
                 except Exception:
                     pass
-        else:
-            print("\n" + "=" * 80)
-            print("1. Inicia sesión con tu cuenta en la ventana de Computrabajo que se acaba de abrir.")
-            print("   (Tip: Puedes entrar con tu correo y contraseña de Computrabajo o con Google).")
-            print("2. Cuando ya hayas iniciado sesión y veas tu perfil activo, vuelve aquí y presiona ENTER.")
-            print("=" * 80 + "\n")
-            try:
-                input("Presiona ENTER cuando hayas terminado de iniciar sesión...")
-            except EOFError:
-                time.sleep(30)
-            finally:
-                contexto.close()
-    logger.info("Sesión de Computrabajo guardada exitosamente en %s", config.PORTAL_SESSION_DIR)
+    except Exception as exc:
+        return (
+            False,
+            f"No se pudo verificar la sesión (asegúrate de cerrar primero la ventana del navegador de Computrabajo). Detalle: {exc}",
+        )
+
+
+def limpiar_sesion_computrabajo() -> tuple[bool, str]:
+    """Elimina la carpeta portal_session/ para reiniciar o cambiar de cuenta de Computrabajo."""
+    try:
+        if config.PORTAL_SESSION_DIR.exists():
+            shutil.rmtree(config.PORTAL_SESSION_DIR)
+        config.PORTAL_SESSION_DIR.mkdir(parents=True, exist_ok=True)
+        return (
+            True,
+            "Sesión anterior eliminada. Ahora puedes iniciar sesión con una cuenta nueva en Computrabajo.",
+        )
+    except Exception as exc:
+        return (
+            False,
+            f"No se pudo limpiar la sesión porque el navegador sigue abierto. Cierra todas las ventanas del navegador e intenta de nuevo. ({exc})",
+        )
+
+
+def iniciar_sesion_portales(esperar_cierre_navegador: bool = False) -> tuple[bool, str]:
+    """
+    Abre el navegador REAL y NATIVO del usuario (Google Chrome, Microsoft Edge o Brave)
+    sin banderas de automatización de Playwright/WebDriver, apuntando a la carpeta portal_session/
+    y directo a Computrabajo.
+    Esto permite registrarse, pasar verificaciones y entrar con Google o con correo/contraseña
+    sin ningún bloqueo, y al cerrar la ventana verifica de forma real si la sesión quedó guardada.
+    """
+    config.PORTAL_SESSION_DIR.mkdir(parents=True, exist_ok=True)
+    es_linux = platform.system().lower() == "linux"
+    if es_linux:
+        _limpiar_lock_huerfano_linux(config.PORTAL_SESSION_DIR)
+
+    nombre_nav, ruta_nav = _detectar_navegador_sistema()
+    url_acceso = "https://candidato.sv.computrabajo.com/"
+
+    # Camino 1 (PREFERIDO): Abrir Chrome/Edge/Brave 100% genuino sin Playwright/CDP adjunto
+    # Así Google Sign-In, registro de cuentas nuevas y Cloudflare funcionan al 100% como un navegador normal.
+    if ruta_nav:
+        logger.info(
+            "Abriendo %s en modo nativo limpio (sin automatización) para iniciar sesión o registrarte en Computrabajo...",
+            nombre_nav,
+        )
+        cmd = [
+            ruta_nav,
+            f"--user-data-dir={config.PORTAL_SESSION_DIR}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-mode",
+            "--disable-features=msEdgeStartupBoost",
+            "--new-window",
+            "--start-maximized",
+        ]
+        if es_linux:
+            cmd.extend(["--password-store=basic", "--ozone-platform-hint=auto"])
+        cmd.append(url_acceso)
+
+        try:
+            env_limpio = os.environ.copy()
+            if es_linux:
+                if "LD_LIBRARY_PATH_ORIG" in env_limpio:
+                    env_limpio["LD_LIBRARY_PATH"] = env_limpio["LD_LIBRARY_PATH_ORIG"]
+                elif getattr(sys, "frozen", False):
+                    env_limpio.pop("LD_LIBRARY_PATH", None)
+
+            inicio_t = time.time()
+            proc = subprocess.Popen(cmd, env=env_limpio)
+            if esperar_cierre_navegador:
+                logger.info(
+                    "Inicia sesión o regístrate en la ventana de %s que se acaba de abrir. "
+                    "Cuando veas tu perfil/Mi CV activo, CIERRA esa ventana con la X para verificar y guardar tu sesión.",
+                    nombre_nav,
+                )
+                proc.wait()
+            else:
+                print("\n" + "=" * 80)
+                print(f"1. Se abrió {nombre_nav} en Computrabajo.")
+                print("   Inicia sesión (con correo o con Google) o regístrate normalmente.")
+                print("2. Cuando ya veas tu perfil activo, CIERRA esa ventana del navegador y presiona ENTER.")
+                print("=" * 80 + "\n")
+                try:
+                    input("Presiona ENTER cuando hayas cerrado el navegador...")
+                except EOFError:
+                    proc.wait()
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+
+            # Esperar brevemente a que Chrome/Edge termine de guardar cookies en disco (importante en HDD)
+            duracion = time.time() - inicio_t
+            time.sleep(2.0 if duracion > 2 else 1.0)
+
+            ok_sesion, msg_sesion = verificar_sesion_computrabajo()
+            if ok_sesion:
+                logger.info("[Computrabajo] %s", msg_sesion)
+                return True, msg_sesion
+            logger.warning("[Computrabajo] %s", msg_sesion)
+            return False, msg_sesion
+        except Exception as exc:
+            logger.warning(
+                "No se pudo lanzar %s directamente (%s). Intentando con Playwright...",
+                nombre_nav,
+                exc,
+            )
+
+    # Camino 2 (Respaldo si no hay Chrome/Edge/Brave instalado en el sistema): Playwright limpio sin modo ligero
+    logger.info(
+        "Abriendo navegador de respaldo en %s para iniciar sesión en Computrabajo...",
+        config.PORTAL_SESSION_DIR,
+    )
+    try:
+        with sync_playwright() as p:
+            contexto = _lanzar_contexto_persistente(
+                p, config.PORTAL_SESSION_DIR, headless=False, modo_ligero=False
+            )
+            pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
+            pagina.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+            )
+            pagina.goto(url_acceso, wait_until="domcontentloaded")
+            if esperar_cierre_navegador:
+                logger.info(
+                    "Inicia sesión o regístrate en Computrabajo y luego CIERRA esa ventana del navegador."
+                )
+                try:
+                    while contexto.pages:
+                        time.sleep(1.0)
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        contexto.close()
+                    except Exception:
+                        pass
+            else:
+                try:
+                    input("Presiona ENTER cuando hayas iniciado sesión en Computrabajo...")
+                except EOFError:
+                    time.sleep(30)
+                finally:
+                    contexto.close()
+    except Exception as exc:
+        msg_err = (
+            "No se pudo abrir ningún navegador compatible en esta PC. "
+            "Asegúrate de tener instalado Google Chrome o Microsoft Edge y de cerrar cualquier otra ventana abierta de Job Finder. "
+            f"Detalle: {exc}"
+        )
+        logger.error(msg_err)
+        return False, msg_err
+
+    time.sleep(1.5)
+    ok_sesion, msg_sesion = verificar_sesion_computrabajo()
+    return ok_sesion, msg_sesion
 
 
 def ejecutar_scraping_todos_los_portales(
@@ -1123,6 +1458,13 @@ def ejecutar_scraping_todos_los_portales(
                             nombre_portal,
                             item["titulo"],
                             estado_portal,
+                        )
+                    elif estado_portal == "REQUIERE_LOGIN":
+                        logger.warning(
+                            "[%s] No se pudo auto-postular a '%s' porque tu sesión NO está iniciada. "
+                            "Ve a 'Paso 3: Cuentas' -> 'Abrir Computrabajo' para iniciar sesión.",
+                            nombre_portal,
+                            item["titulo"],
                         )
 
                     todas_las_ofertas.append(

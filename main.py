@@ -14,7 +14,7 @@ from typing import Any
 
 import config
 from config import (
-    BASE_DIR,
+    DATA_DIR,
     HORA_FIN_JORNADA,
     HORA_INICIO_JORNADA,
     INTERVALO_CICLO_MINUTOS,
@@ -44,7 +44,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(str(BASE_DIR / "jobfinder.log"), encoding="utf-8"),
+        logging.FileHandler(str(DATA_DIR / "jobfinder.log"), encoding="utf-8"),
     ],
 )
 logger = logging.getLogger("orquestador")
